@@ -371,3 +371,385 @@ def test_ask_question_passes_iterative_evidence_to_answer_generator(
     assert [chunk["chunk_id"] for chunk in captured_chunks] == list(
         range(1, 11)
     )
+
+
+def make_report_request():
+    return {
+        "question": "What is ResearchPilot?",
+        "answer": "ResearchPilot is a research assistant. [Source 1]",
+        "sources": [
+            {
+                "chunk_id": 1,
+                "document_id": 2,
+                "filename": "researchpilot_notes.txt",
+                "text": "ResearchPilot is a research assistant.",
+                "page_number": 1,
+                "source_location": None,
+                "similarity": 0.85,
+            }
+        ],
+    }
+
+
+def test_create_research_report_returns_structured_report(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+
+    expected_report = {
+        "title": "ResearchPilot Research Report",
+        "executive_summary": "ResearchPilot is a research assistant.",
+        "sections": [
+            {
+                "heading": "Overview",
+                "content": "ResearchPilot assists with research.",
+                "cited_sources": [1],
+            }
+        ],
+        "conclusion": "ResearchPilot supports research workflows.",
+        "limitations": ["This report uses the supplied document."],
+    }
+
+    captured_arguments = {}
+
+    def fake_generate_report(question, answer, sources):
+        captured_arguments["question"] = question
+        captured_arguments["answer"] = answer
+        captured_arguments["sources"] = sources
+        return expected_report
+
+    monkeypatch.setattr(
+        research,
+        "generate_research_report",
+        fake_generate_report,
+    )
+
+    response = client.post(
+        "/research/report",
+        json=make_report_request(),
+    )
+
+    assert response.status_code == 200
+    assert response.json() == expected_report
+
+    assert captured_arguments["question"] == "What is ResearchPilot?"
+    assert captured_arguments["answer"] == (
+        "ResearchPilot is a research assistant. [Source 1]"
+    )
+    assert len(captured_arguments["sources"]) == 1
+    assert captured_arguments["sources"][0]["filename"] == (
+        "researchpilot_notes.txt"
+    )
+
+
+def test_create_research_report_rejects_invalid_request(client):
+    request_data = make_report_request()
+    request_data["sources"] = []
+
+    response = client.post(
+        "/research/report",
+        json=request_data,
+    )
+
+    assert response.status_code == 422
+
+
+def test_create_research_report_maps_generator_error_to_400(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+
+    def fake_generate_report(question, answer, sources):
+        raise ValueError("Report generation failed.")
+
+    monkeypatch.setattr(
+        research,
+        "generate_research_report",
+        fake_generate_report,
+    )
+
+    response = client.post(
+        "/research/report",
+        json=make_report_request(),
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Report generation failed."
+
+def test_ask_without_web_does_not_call_web_search(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+
+    plan = {
+        "original_question": "Test question",
+        "subqueries": [
+            {"query": "Subquery 1", "purpose": "Purpose 1"},
+        ],
+    }
+
+    monkeypatch.setattr(
+        research,
+        "plan_research",
+        lambda question: plan,
+    )
+
+    monkeypatch.setattr(
+        research,
+        "retrieve_iterative_evidence",
+        lambda subqueries, db: [],
+    )
+
+    def unexpected_web_search(*args, **kwargs):
+        raise AssertionError("Web search should not be called.")
+
+    monkeypatch.setattr(
+        research,
+        "search_web",
+        unexpected_web_search,
+    )
+
+    monkeypatch.setattr(
+        research,
+        "generate_grounded_answer",
+        lambda question, retrieved_chunks: {
+            "answer": "Test answer.",
+            "sources": [],
+        },
+    )
+
+    response = client.post(
+        "/research/ask",
+        json={
+            "question": "Test question",
+            "include_web": False,
+        },
+    )
+
+    assert response.status_code == 200
+
+def test_ask_with_web_searches_planned_queries(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+
+    plan = {
+        "original_question": "ResearchPilot web research",
+        "subqueries": [
+            {
+                "query": f"Web query {index}",
+                "purpose": f"Purpose {index}",
+            }
+            for index in range(1, 5)
+        ],
+    }
+
+    local_chunks = [
+        {
+            "chunk_id": 1,
+            "document_id": 1,
+            "filename": "local.txt",
+            "text": "Local evidence",
+            "page_number": 1,
+            "source_location": None,
+            "similarity": 0.9,
+        }
+    ]
+
+    monkeypatch.setattr(
+        research,
+        "plan_research",
+        lambda question: plan,
+    )
+
+    monkeypatch.setattr(
+        research,
+        "retrieve_iterative_evidence",
+        lambda subqueries, db: local_chunks.copy(),
+    )
+
+    searched_queries = []
+
+    def fake_search_web(query, max_results):
+        searched_queries.append(query)
+
+        return [
+            {
+                "source_type": "web",
+                "title": f"Result for {query}",
+                "url": f"https://example.com/{query.replace(' ', '-')}",
+                "text": f"Web evidence for {query}",
+                "score": 0.9,
+                "query": query,
+            }
+        ]
+
+    monkeypatch.setattr(
+        research,
+        "search_web",
+        fake_search_web,
+    )
+
+    captured_chunks = []
+
+    def fake_generate_answer(question, retrieved_chunks):
+        captured_chunks.extend(retrieved_chunks)
+
+        return {
+            "answer": "Grounded answer.",
+            "sources": [],
+        }
+
+    monkeypatch.setattr(
+        research,
+        "generate_grounded_answer",
+        fake_generate_answer,
+    )
+
+    response = client.post(
+        "/research/ask",
+        json={
+            "question": "ResearchPilot web research",
+            "include_web": True,
+        },
+    )
+
+    assert response.status_code == 200
+
+    assert searched_queries == [
+        "Web query 1",
+        "Web query 2",
+        "Web query 3",
+    ]
+
+    assert len(captured_chunks) == 4
+    assert captured_chunks[0]["filename"] == "local.txt"
+
+    assert all(
+        chunk["source_type"] == "web"
+        for chunk in captured_chunks[1:]
+    )
+
+def test_ask_with_web_removes_duplicate_urls(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+
+    plan = {
+        "original_question": "Find duplicate pages",
+        "subqueries": [
+            {"query": "Query 1", "purpose": "Purpose 1"},
+            {"query": "Query 2", "purpose": "Purpose 2"},
+        ],
+    }
+
+    monkeypatch.setattr(
+        research,
+        "plan_research",
+        lambda question: plan,
+    )
+
+    monkeypatch.setattr(
+        research,
+        "retrieve_iterative_evidence",
+        lambda subqueries, db: [],
+    )
+
+    def fake_search_web(query, max_results):
+        return [
+            {
+                "source_type": "web",
+                "title": f"Result for {query}",
+                "url": "https://example.com/shared",
+                "text": f"Evidence from {query}",
+                "score": 0.8,
+                "query": query,
+            }
+        ]
+
+    monkeypatch.setattr(
+        research,
+        "search_web",
+        fake_search_web,
+    )
+
+    captured_chunks = []
+
+    def fake_generate_answer(question, retrieved_chunks):
+        captured_chunks.extend(retrieved_chunks)
+
+        return {
+            "answer": "Test answer.",
+            "sources": [],
+        }
+
+    monkeypatch.setattr(
+        research,
+        "generate_grounded_answer",
+        fake_generate_answer,
+    )
+
+    response = client.post(
+        "/research/ask",
+        json={
+            "question": "Find duplicate pages",
+            "include_web": True,
+        },
+    )
+
+    assert response.status_code == 200
+    assert len(captured_chunks) == 1
+    assert captured_chunks[0]["url"] == (
+        "https://example.com/shared"
+    )
+
+def test_ask_with_web_maps_web_search_error_to_502(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+    from app.services.web_search import WebSearchError
+
+    plan = {
+        "original_question": "Search failure test",
+        "subqueries": [
+            {"query": "Query 1", "purpose": "Purpose 1"},
+        ],
+    }
+
+    monkeypatch.setattr(
+        research,
+        "plan_research",
+        lambda question: plan,
+    )
+
+    monkeypatch.setattr(
+        research,
+        "retrieve_iterative_evidence",
+        lambda subqueries, db: [],
+    )
+
+    def fake_search_web(query, max_results):
+        raise WebSearchError("Tavily request failed.")
+
+    monkeypatch.setattr(
+        research,
+        "search_web",
+        fake_search_web,
+    )
+
+    response = client.post(
+        "/research/ask",
+        json={
+            "question": "Search failure test",
+            "include_web": True,
+        },
+    )
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Tavily request failed."

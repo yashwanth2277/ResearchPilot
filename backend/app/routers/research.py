@@ -7,13 +7,22 @@ from app.models import ResearchRun
 from app.schemas import (
     PlannerRequest,
     RAGAnswerResponse,
+    ResearchAskRequest,
     ResearchPlanResponse,
+    ResearchReportRequest,
+    ResearchReportResponse,
     ResearchRunCreate,
     ResearchRunResponse,
 )
 from app.services.iterative_research import retrieve_iterative_evidence
 from app.services.llm_service import generate_grounded_answer
+from app.services.report_generator import generate_research_report
 from app.services.research_planner import plan_research
+from app.services.web_search import WebSearchError, search_web
+
+
+MAX_WEB_SEARCH_QUERIES = 3
+MAX_WEB_RESULTS_PER_QUERY = 5
 
 
 router = APIRouter(
@@ -63,10 +72,10 @@ def create_research_plan(request: PlannerRequest):
 
 @router.post("/ask", response_model=RAGAnswerResponse)
 def ask_question(
-    request: ResearchRunCreate,
+    request: ResearchAskRequest,
     db: Session = Depends(get_db),
 ):
-    """Plan research, gather evidence iteratively, and generate a grounded answer."""
+    """Plan research, gather evidence, and generate a grounded answer."""
     try:
         plan = plan_research(request.question)
 
@@ -75,12 +84,75 @@ def ask_question(
             db=db,
         )
 
+        if request.include_web:
+            web_results = []
+            seen_urls = {
+                chunk.get("url")
+                for chunk in unique_chunks
+                if chunk.get("source_type") == "web"
+                and chunk.get("url")
+            }
+
+            subqueries = plan["subqueries"][:MAX_WEB_SEARCH_QUERIES]
+
+            for subquery in subqueries:
+                query = subquery.get("query", "").strip()
+
+                if not query:
+                    continue
+
+                results = search_web(
+                    query=query,
+                    max_results=MAX_WEB_RESULTS_PER_QUERY,
+                )
+
+                for result in results:
+                    url = result.get("url")
+
+                    if not url or url in seen_urls:
+                        continue
+
+                    seen_urls.add(url)
+                    web_results.append(result)
+
+            unique_chunks.extend(web_results)
+
         result = generate_grounded_answer(
             question=request.question,
             retrieved_chunks=unique_chunks,
         )
 
         return result
+
+    except WebSearchError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail=str(exc),
+        ) from exc
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+
+@router.post("/report", response_model=ResearchReportResponse)
+def create_research_report(
+    request: ResearchReportRequest,
+):
+    """Generate a structured report from an existing answer and its sources."""
+    try:
+        sources = [
+            source.model_dump()
+            for source in request.sources
+        ]
+
+        return generate_research_report(
+            question=request.question,
+            answer=request.answer,
+            sources=sources,
+        )
 
     except ValueError as exc:
         raise HTTPException(
