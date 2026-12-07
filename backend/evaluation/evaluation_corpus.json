@@ -1,0 +1,43 @@
+
+[
+  {
+    "id": "python_lists",
+    "text": "Python lists are ordered, mutable collections. They support indexing, slicing, appending elements, removing elements, and iterating over values. Lists can contain objects of different types, although homogeneous lists are often easier to process.",
+    "query": "How can Python lists be modified and accessed?"
+  },
+  {
+    "id": "python_dictionaries",
+    "text": "Python dictionaries store key-value pairs and provide efficient average-case lookup by key. Keys must be hashable. Dictionaries are commonly used for counting frequencies, storing configuration values, and mapping identifiers to records.",
+    "query": "Which Python data structure stores values that can be retrieved using keys?"
+  },
+  {
+    "id": "machine_learning",
+    "text": "Machine learning models learn patterns from training data and use those patterns to make predictions on unseen examples. A typical workflow includes data preparation, feature engineering, model training, validation, and evaluation on held-out data.",
+    "query": "What are the main stages of a machine learning workflow?"
+  },
+  {
+    "id": "overfitting",
+    "text": "Overfitting occurs when a model learns noise or overly specific patterns in its training data and performs poorly on unseen data. Common ways to reduce overfitting include regularization, early stopping, data augmentation, and using a suitable validation set.",
+    "query": "Why does a model perform well on training data but poorly on new examples?"
+  },
+  {
+    "id": "database_indexes",
+    "text": "A database index is a data structure that helps the database locate rows without scanning the entire table. Indexes can improve read performance, but they require storage and may slow down insert, update, and delete operations.",
+    "query": "How do database indexes improve query performance, and what is their trade-off?"
+  },
+  {
+    "id": "http_status",
+    "text": "HTTP status codes describe the outcome of a request. A 200 status indicates success, 201 indicates a resource was created, 400 indicates a bad request, 404 means the resource was not found, and 500 indicates an internal server error.",
+    "query": "Which HTTP status code means that a requested resource does not exist?"
+  },
+  {
+    "id": "neural_networks",
+    "text": "A neural network consists of layers of interconnected units. During training, the network computes predictions, calculates a loss, and uses backpropagation with an optimizer to update its parameters and reduce the loss.",
+    "query": "How are neural network parameters updated during training?"
+  },
+  {
+    "id": "information_retrieval",
+    "text": "Information retrieval systems rank documents or passages according to their relevance to a query. Keyword methods such as BM25 use term statistics, while dense retrieval compares vector representations. Hybrid retrieval combines signals from multiple retrieval methods.",
+    "query": "How does hybrid information retrieval combine keyword and dense search?"
+  }
+]

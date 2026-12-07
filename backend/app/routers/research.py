@@ -5,12 +5,15 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import ResearchRun
 from app.schemas import (
+    PlannerRequest,
     RAGAnswerResponse,
+    ResearchPlanResponse,
     ResearchRunCreate,
     ResearchRunResponse,
 )
+from app.services.iterative_research import retrieve_iterative_evidence
 from app.services.llm_service import generate_grounded_answer
-from app.services.retrieval_service import retrieve_relevant_chunks
+from app.services.research_planner import plan_research
 
 
 router = APIRouter(
@@ -45,23 +48,36 @@ def get_research_runs(db: Session = Depends(get_db)):
     )
 
 
+@router.post("/plan", response_model=ResearchPlanResponse)
+def create_research_plan(request: PlannerRequest):
+    """Create a research plan without retrieving documents or answering."""
+    try:
+        return plan_research(request.question)
+
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=400,
+            detail=str(exc),
+        ) from exc
+
+
 @router.post("/ask", response_model=RAGAnswerResponse)
 def ask_question(
     request: ResearchRunCreate,
     db: Session = Depends(get_db),
 ):
-    """Answer a question using evidence from uploaded documents."""
+    """Plan research, gather evidence iteratively, and generate a grounded answer."""
     try:
-        retrieved_chunks = retrieve_relevant_chunks(
-            query=request.question,
+        plan = plan_research(request.question)
+
+        unique_chunks = retrieve_iterative_evidence(
+            subqueries=plan["subqueries"],
             db=db,
-            top_k=5,
-            min_similarity=0.30,
         )
 
         result = generate_grounded_answer(
             question=request.question,
-            retrieved_chunks=retrieved_chunks,
+            retrieved_chunks=unique_chunks,
         )
 
         return result

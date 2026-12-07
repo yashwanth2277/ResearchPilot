@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.database import get_db
-from app.models import Document, DocumentChunk
+from app.models import ChunkEmbedding, Document, DocumentChunk
 from app.services.document_processor import (
     SUPPORTED_EXTENSIONS,
     extract_text,
@@ -210,8 +210,29 @@ def delete_document(
 
     file_path = Path(document.file_path)
 
-    db.delete(document)
-    db.commit()
+    try:
+        chunk_ids = [
+            chunk_id
+            for (chunk_id,) in db.query(DocumentChunk.id)
+            .filter(DocumentChunk.document_id == document_id)
+            .all()
+        ]
+
+        if chunk_ids:
+            db.query(ChunkEmbedding).filter(
+                ChunkEmbedding.chunk_id.in_(chunk_ids)
+            ).delete(synchronize_session=False)
+
+        db.query(DocumentChunk).filter(
+            DocumentChunk.document_id == document_id
+        ).delete(synchronize_session=False)
+
+        db.delete(document)
+        db.commit()
+
+    except Exception:
+        db.rollback()
+        raise
 
     file_path.unlink(missing_ok=True)
 

@@ -67,6 +67,7 @@ python-dotenv==1.2.4
 python-multipart==0.0.34
 python-pptx==1.0.2
 pyyaml==6.0.4
+rank-bm25==0.2.2
 regex==2026.12.2
 rich==15.0.0
 safetensors==0.8.0

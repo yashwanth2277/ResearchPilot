@@ -111,6 +111,7 @@ def test_upload_rejects_unsupported_file_type(client):
     assert response.status_code == 400
     assert response.json()["detail"] == "Unsupported file type"
 
+
 def test_upload_rejects_empty_file(client):
     response = client.post(
         "/documents/upload",
@@ -145,8 +146,25 @@ def test_upload_rejects_file_over_size_limit(client):
     assert response.json()["detail"] == "File exceeds the 20 MB limit"
 
 
-def test_ask_question_returns_answer_and_sources(client, monkeypatch):
+def test_ask_question_returns_answer_and_sources(
+    client,
+    monkeypatch,
+):
     from app.routers import research
+
+    expected_plan = {
+        "original_question": "What is ResearchPilot?",
+        "subqueries": [
+            {
+                "query": "What is ResearchPilot?",
+                "purpose": "Find a definition of ResearchPilot.",
+            },
+            {
+                "query": "What are the main features of ResearchPilot?",
+                "purpose": "Identify its main capabilities.",
+            },
+        ],
+    }
 
     retrieved_chunks = [
         {
@@ -175,10 +193,24 @@ def test_ask_question_returns_answer_and_sources(client, monkeypatch):
         ],
     }
 
+    retrieval_calls = []
+
     monkeypatch.setattr(
         research,
-        "retrieve_relevant_chunks",
-        lambda query, db, top_k, min_similarity: retrieved_chunks,
+        "plan_research",
+        lambda question: expected_plan,
+    )
+
+    def fake_iterative_retrieval(subqueries, db):
+        retrieval_calls.extend(
+            subquery["query"] for subquery in subqueries
+        )
+        return retrieved_chunks
+
+    monkeypatch.setattr(
+        research,
+        "retrieve_iterative_evidence",
+        fake_iterative_retrieval,
     )
 
     monkeypatch.setattr(
@@ -195,10 +227,16 @@ def test_ask_question_returns_answer_and_sources(client, monkeypatch):
     assert response.status_code == 200
 
     data = response.json()
+
     assert data["answer"] == expected_result["answer"]
     assert len(data["sources"]) == 1
     assert data["sources"][0]["filename"] == "researchpilot_notes.txt"
     assert data["sources"][0]["similarity"] == 0.85
+
+    assert retrieval_calls == [
+        subquery["query"]
+        for subquery in expected_plan["subqueries"]
+    ]
 
 
 def test_ask_question_returns_empty_sources_when_no_evidence(
@@ -207,10 +245,30 @@ def test_ask_question_returns_empty_sources_when_no_evidence(
 ):
     from app.routers import research
 
+    expected_plan = {
+        "original_question": "What is the capital of Japan?",
+        "subqueries": [
+            {
+                "query": "What is the capital of Japan?",
+                "purpose": "Find the capital city.",
+            },
+            {
+                "query": "Official information about Japan's capital city",
+                "purpose": "Verify the capital using reliable evidence.",
+            },
+        ],
+    }
+
     monkeypatch.setattr(
         research,
-        "retrieve_relevant_chunks",
-        lambda query, db, top_k, min_similarity: [],
+        "plan_research",
+        lambda question: expected_plan,
+    )
+
+    monkeypatch.setattr(
+        research,
+        "retrieve_iterative_evidence",
+        lambda subqueries, db: [],
     )
 
     monkeypatch.setattr(
@@ -233,5 +291,83 @@ def test_ask_question_returns_empty_sources_when_no_evidence(
     assert response.status_code == 200
 
     data = response.json()
+
     assert "couldn't find relevant information" in data["answer"]
     assert data["sources"] == []
+
+
+def test_ask_question_passes_iterative_evidence_to_answer_generator(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+
+    plan = {
+        "original_question": "Explain a research topic.",
+        "subqueries": [
+            {
+                "query": f"Subquery {index}",
+                "purpose": f"Find evidence for aspect {index}.",
+            }
+            for index in range(2, 7)
+        ],
+    }
+
+    monkeypatch.setattr(
+        research,
+        "plan_research",
+        lambda question: plan,
+    )
+
+    retrieved_chunks = [
+        {
+            "chunk_id": index,
+            "document_id": 1,
+            "filename": "test.txt",
+            "text": f"Evidence {index}",
+            "page_number": None,
+            "source_location": None,
+            "similarity": 0.8,
+        }
+        for index in range(1, 11)
+    ]
+
+    captured_subqueries = []
+
+    def fake_iterative_retrieval(subqueries, db):
+        captured_subqueries.extend(subqueries)
+        return retrieved_chunks
+
+    monkeypatch.setattr(
+        research,
+        "retrieve_iterative_evidence",
+        fake_iterative_retrieval,
+    )
+
+    captured_chunks = []
+
+    def fake_generate_answer(question, retrieved_chunks):
+        captured_chunks.extend(retrieved_chunks)
+
+        return {
+            "answer": "Test answer.",
+            "sources": [],
+        }
+
+    monkeypatch.setattr(
+        research,
+        "generate_grounded_answer",
+        fake_generate_answer,
+    )
+
+    response = client.post(
+        "/research/ask",
+        json={"question": "Explain a research topic."},
+    )
+
+    assert response.status_code == 200
+    assert len(captured_subqueries) == 5
+    assert len(captured_chunks) == 10
+    assert [chunk["chunk_id"] for chunk in captured_chunks] == list(
+        range(1, 11)
+    )

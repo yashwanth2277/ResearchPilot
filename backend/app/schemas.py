@@ -41,3 +41,40 @@ class RAGSourceResponse(BaseModel):
 class RAGAnswerResponse(BaseModel):
     answer: str
     sources: list[RAGSourceResponse]
+
+
+class PlannerRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=5000)
+
+    @field_validator("question")
+    @classmethod
+    def validate_question(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Research question cannot be empty")
+
+        return value
+
+
+class ResearchSubquery(BaseModel):
+    query: str = Field(min_length=1, max_length=1000)
+    purpose: str = Field(min_length=1, max_length=500)
+
+    @field_validator("query", "purpose")
+    @classmethod
+    def validate_text(cls, value: str) -> str:
+        value = value.strip()
+
+        if not value:
+            raise ValueError("Subquery fields cannot be empty")
+
+        return value
+
+
+class ResearchPlanResponse(BaseModel):
+    original_question: str = Field(min_length=1, max_length=5000)
+    subqueries: list[ResearchSubquery] = Field(
+        min_length=2,
+        max_length=5,
+    )
