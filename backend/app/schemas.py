@@ -2,7 +2,12 @@
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 
 
 class ResearchRunCreate(BaseModel):
@@ -17,6 +22,10 @@ class ResearchRunCreate(BaseModel):
             raise ValueError("Research question cannot be empty")
 
         return value
+
+
+class ResearchRunExecuteRequest(BaseModel):
+    include_web: bool = False
 
 
 class ResearchAskRequest(BaseModel):
@@ -38,6 +47,9 @@ class ResearchRunResponse(BaseModel):
     id: int
     question: str
     status: str
+    answer: str | None = None
+    sources: list[dict] | None = None
+    error_message: str | None = None
     created_at: datetime
     updated_at: datetime
 

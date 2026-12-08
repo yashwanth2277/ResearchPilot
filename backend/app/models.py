@@ -9,12 +9,17 @@ def utc_now():
     return datetime.now(timezone.utc)
 
 
+
 class ResearchRun(Base):
     __tablename__ = "research_runs"
 
     id = Column(Integer, primary_key=True, index=True)
     question = Column(Text, nullable=False)
     status = Column(String(50), default="pending", nullable=False)
+
+    answer = Column(Text, nullable=True)
+    sources = Column(Text, nullable=True)
+    error_message = Column(Text, nullable=True)
 
     created_at = Column(
         DateTime(timezone=True),
@@ -27,6 +32,7 @@ class ResearchRun(Base):
         onupdate=utc_now,
         nullable=False,
     )
+
 
 class Document(Base):
     __tablename__ = "documents"

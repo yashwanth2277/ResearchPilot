@@ -753,3 +753,177 @@ def test_ask_with_web_maps_web_search_error_to_502(
 
     assert response.status_code == 502
     assert response.json()["detail"] == "Tavily request failed."
+
+
+def test_execute_research_run_saves_answer_and_sources(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+
+    client.post(
+        "/research/",
+        json={"question": "What is ResearchPilot?"},
+    )
+
+    monkeypatch.setattr(
+        research,
+        "plan_research",
+        lambda question: {
+            "original_question": question,
+            "subqueries": [
+                {
+                    "query": "ResearchPilot",
+                    "purpose": "Find information about ResearchPilot.",
+                },
+            ],
+        },
+    )
+
+    monkeypatch.setattr(
+        research,
+        "retrieve_iterative_evidence",
+        lambda subqueries, db: [],
+    )
+
+    expected_sources = [
+        {
+            "source_type": "document",
+            "filename": "notes.txt",
+            "text": "ResearchPilot is a research assistant.",
+        }
+    ]
+
+    monkeypatch.setattr(
+        research,
+        "generate_grounded_answer",
+        lambda question, retrieved_chunks: {
+            "answer": "ResearchPilot is a research assistant.",
+            "sources": expected_sources,
+        },
+    )
+
+    response = client.post(
+        "/research/1/execute",
+        json={"include_web": False},
+    )
+
+    assert response.status_code == 200
+
+    data = response.json()
+
+    assert data["status"] == "completed"
+    assert data["answer"] == (
+        "ResearchPilot is a research assistant."
+    )
+    assert data["sources"] == expected_sources
+    assert data["error_message"] is None
+
+    get_response = client.get("/research/1")
+
+    assert get_response.status_code == 200
+    assert get_response.json()["status"] == "completed"
+    assert get_response.json()["answer"] == data["answer"]
+    assert get_response.json()["sources"] == expected_sources
+
+
+def test_execute_research_run_not_found(client):
+    response = client.post(
+        "/research/9999/execute",
+        json={"include_web": False},
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Research run not found"
+
+
+def test_execute_research_run_cannot_execute_twice(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+
+    client.post(
+        "/research/",
+        json={"question": "Test research"},
+    )
+
+    monkeypatch.setattr(
+        research,
+        "plan_research",
+        lambda question: {
+            "original_question": question,
+            "subqueries": [
+                {
+                    "query": "Test query",
+                    "purpose": "Test purpose",
+                },
+            ],
+        },
+    )
+
+    monkeypatch.setattr(
+        research,
+        "retrieve_iterative_evidence",
+        lambda subqueries, db: [],
+    )
+
+    monkeypatch.setattr(
+        research,
+        "generate_grounded_answer",
+        lambda question, retrieved_chunks: {
+            "answer": "Test answer",
+            "sources": [],
+        },
+    )
+
+    first_response = client.post(
+        "/research/1/execute",
+        json={"include_web": False},
+    )
+
+    assert first_response.status_code == 200
+
+    second_response = client.post(
+        "/research/1/execute",
+        json={"include_web": False},
+    )
+
+    assert second_response.status_code == 409
+
+
+def test_execute_research_run_marks_failure(
+    client,
+    monkeypatch,
+):
+    from app.routers import research
+
+    client.post(
+        "/research/",
+        json={"question": "Test failure"},
+    )
+
+    monkeypatch.setattr(
+        research,
+        "plan_research",
+        lambda question: (_ for _ in ()).throw(
+            ValueError("Research planning failed.")
+        ),
+    )
+
+    response = client.post(
+        "/research/1/execute",
+        json={"include_web": False},
+    )
+
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Research planning failed."
+
+    get_response = client.get("/research/1")
+
+    assert get_response.status_code == 200
+    assert get_response.json()["status"] == "failed"
+    assert get_response.json()["error_message"] == (
+        "Research planning failed."
+    )
+    

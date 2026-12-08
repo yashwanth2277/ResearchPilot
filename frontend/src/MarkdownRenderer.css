@@ -1,0 +1,321 @@
+
+/* =========================================
+   ResearchPilot — Markdown Reading Experience
+   Electric Coral UI
+   ========================================= */
+
+.markdown-content {
+  width: 100%;
+  min-width: 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+
+/* Paragraphs */
+
+.markdown-content p {
+  margin: 0 0 18px;
+  color: var(--text-secondary);
+  line-height: 1.85;
+}
+
+.markdown-content p:last-child {
+  margin-bottom: 0;
+}
+
+/* Headings */
+
+.markdown-content h1,
+.markdown-content h2,
+.markdown-content h3,
+.markdown-content h4 {
+  color: var(--text);
+  line-height: 1.4;
+  letter-spacing: -0.4px;
+}
+
+.markdown-content h1 {
+  margin: 34px 0 16px;
+  padding-bottom: 12px;
+  font-size: 25px;
+  font-weight: 750;
+  border-bottom: 1px solid var(--border);
+}
+
+.markdown-content h2 {
+  margin: 30px 0 14px;
+  font-size: 21px;
+  font-weight: 720;
+}
+
+.markdown-content h3 {
+  margin: 24px 0 10px;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.markdown-content h4 {
+  margin: 20px 0 9px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.markdown-content > :first-child {
+  margin-top: 0;
+}
+
+/* Emphasis */
+
+.markdown-content strong {
+  color: var(--text);
+  font-weight: 700;
+}
+
+.markdown-content em {
+  color: var(--text-secondary);
+}
+
+/* Lists */
+
+.markdown-content ul,
+.markdown-content ol {
+  margin: 12px 0 22px;
+  padding-left: 25px;
+  color: var(--text-secondary);
+}
+
+.markdown-content li {
+  margin: 7px 0;
+  padding-left: 4px;
+  line-height: 1.8;
+}
+
+.markdown-content li::marker {
+  color: var(--accent);
+}
+
+.markdown-content li > ul,
+.markdown-content li > ol {
+  margin-top: 8px;
+  margin-bottom: 10px;
+}
+
+/* Tables */
+
+.markdown-content table {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 20px 0 28px;
+  overflow-x: auto;
+  border-collapse: separate;
+  border-spacing: 0;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.markdown-content thead {
+  background: var(--accent-soft);
+}
+
+.markdown-content th {
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.markdown-content th,
+.markdown-content td {
+  min-width: 130px;
+  padding: 13px 15px;
+  vertical-align: top;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+
+.markdown-content th:last-child,
+.markdown-content td:last-child {
+  border-right: 0;
+}
+
+.markdown-content tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.markdown-content tbody tr:nth-child(even) {
+  background: color-mix(in srgb, var(--panel-bg) 60%, transparent);
+}
+
+.markdown-content tbody tr:hover {
+  background: var(--accent-soft);
+}
+
+.markdown-content td {
+  color: var(--text-secondary);
+}
+
+.markdown-content td strong {
+  color: var(--text);
+}
+
+/* Regular links */
+
+.markdown-content a:not(.citation-link) {
+  color: var(--accent);
+  font-weight: 550;
+  text-decoration: none;
+  text-underline-offset: 3px;
+  overflow-wrap: anywhere;
+}
+
+.markdown-content a:not(.citation-link):hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+/* Citation chips */
+
+.markdown-content .citation-link {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: baseline;
+  margin: 0 2px;
+  color: var(--accent);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.markdown-content .citation-number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 19px;
+  padding: 0 5px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+  transition:
+    background-color 160ms ease,
+    transform 160ms ease;
+}
+
+.markdown-content .citation-link:hover .citation-number {
+  background: var(--accent-border);
+  transform: translateY(-1px);
+}
+
+/* Blockquotes */
+
+.markdown-content blockquote {
+  padding: 16px 20px;
+  margin: 20px 0;
+  color: var(--text-secondary);
+  background: var(--accent-soft);
+  border-left: 3px solid var(--accent);
+  border-radius: 0 10px 10px 0;
+}
+
+.markdown-content blockquote p {
+  margin: 0;
+}
+
+/* Inline code */
+
+.markdown-content code {
+  padding: 3px 6px;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 5px;
+  font-family: "SFMono-Regular", Consolas, monospace;
+  font-size: 0.88em;
+}
+
+/* Code blocks */
+
+.markdown-content pre {
+  padding: 18px;
+  margin: 20px 0;
+  overflow-x: auto;
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.markdown-content pre code {
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border-radius: 0;
+}
+
+/* Horizontal separators */
+
+.markdown-content hr {
+  height: 1px;
+  margin: 28px 0;
+  background: var(--border);
+  border: 0;
+}
+
+/* Images */
+
+.markdown-content img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 18px 0;
+  border-radius: 12px;
+}
+
+/* Mobile layout */
+
+@media (max-width: 700px) {
+  .markdown-content {
+    font-size: 14px;
+    line-height: 1.8;
+  }
+
+  .markdown-content p {
+    font-size: 14px;
+  }
+
+  .markdown-content h1 {
+    font-size: 22px;
+  }
+
+  .markdown-content h2 {
+    font-size: 19px;
+  }
+
+  .markdown-content h3 {
+    font-size: 16px;
+  }
+
+  .markdown-content th,
+  .markdown-content td {
+    min-width: 150px;
+    padding: 11px 12px;
+  }
+}
+
+/* Respect reduced-motion preferences */
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-content .citation-number {
+    transition: none;
+  }
+}

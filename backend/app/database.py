@@ -22,10 +22,40 @@ SessionLocal = sessionmaker(
 )
 
 Base = declarative_base()
+
 def init_db():
     from app import models
+    from sqlalchemy import inspect, text
 
     Base.metadata.create_all(bind=engine)
+
+    inspector = inspect(engine)
+
+    if "research_runs" in inspector.get_table_names():
+        columns = {
+            column["name"]
+            for column in inspector.get_columns("research_runs")
+        }
+
+        with engine.begin() as connection:
+            if "answer" not in columns:
+                connection.execute(
+                    text("ALTER TABLE research_runs ADD COLUMN answer TEXT")
+                )
+
+            if "sources" not in columns:
+                connection.execute(
+                    text("ALTER TABLE research_runs ADD COLUMN sources TEXT")
+                )
+
+            if "error_message" not in columns:
+                connection.execute(
+                    text(
+                        "ALTER TABLE research_runs "
+                        "ADD COLUMN error_message TEXT"
+                    )
+                )
+
 
 def get_db():
     db = SessionLocal()
