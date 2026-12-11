@@ -173,6 +173,8 @@ function App() {
   const [documentsLoading, setDocumentsLoading] = useState(false)
   const [documentError, setDocumentError] = useState('')
   const [selectedDocument, setSelectedDocument] = useState(null)
+  const [deletingDocument, setDeletingDocument] = useState(null)
+  const [deleteLoading, setDeleteLoading] = useState(false)
   const [uploading, setUploading] = useState(false)
 
   const [report, setReport] = useState(null)
@@ -180,11 +182,9 @@ function App() {
 
   const [evidenceView, setEvidenceView] = useState(false)
 
-  // This input is rendered globally, so it works on every page.
   const fileInputRef = useRef(null)
   const questionInputRef = useRef(null)
 
-  // Mouse-following background glow
   function handlePointerMove(event) {
     if (event.pointerType !== 'mouse') return
 
@@ -211,7 +211,6 @@ function App() {
     )
   }
 
-
   useEffect(() => {
     try {
       localStorage.setItem(
@@ -236,6 +235,23 @@ function App() {
       loadHistory()
     }
   }, [page])
+
+  // Close the delete modal with Escape.
+  useEffect(() => {
+    if (!deletingDocument) return
+
+    function handleEscape(event) {
+      if (event.key === 'Escape' && !deleteLoading) {
+        setDeletingDocument(null)
+      }
+    }
+
+    window.addEventListener('keydown', handleEscape)
+
+    return () => {
+      window.removeEventListener('keydown', handleEscape)
+    }
+  }, [deletingDocument, deleteLoading])
 
   async function loadHistory() {
     setHistoryLoading(true)
@@ -424,7 +440,6 @@ function App() {
   async function uploadDocument(event) {
     const file = event.target.files?.[0]
 
-    // Reset so the same file can be selected again.
     event.target.value = ''
 
     if (!file) return
@@ -468,27 +483,33 @@ function App() {
     }
   }
 
-  async function deleteDocument(document) {
-    const confirmed = window.confirm(
-      `Delete "${document.filename}"? This also removes its stored chunks.`
-    )
+  // Open the custom confirmation modal.
+  function deleteDocument(document) {
+    setDeletingDocument(document)
+  }
 
-    if (!confirmed) return
+  // Perform deletion only after the user confirms.
+  async function confirmDeleteDocument() {
+    if (!deletingDocument || deleteLoading) return
 
+    setDeleteLoading(true)
     setDocumentError('')
 
     try {
-      await fetchJson(`/api/documents/${document.id}`, {
+      await fetchJson(`/api/documents/${deletingDocument.id}`, {
         method: 'DELETE',
       })
 
-      if (selectedDocument?.id === document.id) {
+      if (selectedDocument?.id === deletingDocument.id) {
         setSelectedDocument(null)
       }
 
+      setDeletingDocument(null)
       await loadDocuments()
     } catch (error) {
       setDocumentError(error.message)
+    } finally {
+      setDeleteLoading(false)
     }
   }
 
@@ -520,16 +541,13 @@ function App() {
   }[page] || 'Research'
 
   return (
-    
     <div
       className={`app-shell ${darkMode ? 'dark-theme' : 'light-theme'}`}
       onPointerMove={handlePointerMove}
       onPointerLeave={handlePointerLeave}
     >
-    
       <div className="cursor-glow" aria-hidden="true" />
 
-      {/* Global upload input: available on Research and Documents pages. */}
       <input
         ref={fileInputRef}
         type="file"
@@ -1135,6 +1153,61 @@ function App() {
             </section>
           )}
         </div>
+
+        {/* Custom delete confirmation modal */}
+        {deletingDocument && (
+          <div
+            className="delete-modal-overlay"
+            onMouseDown={(event) => {
+              if (
+                event.target === event.currentTarget &&
+                !deleteLoading
+              ) {
+                setDeletingDocument(null)
+              }
+            }}
+          >
+            <section
+              className="delete-modal"
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby="delete-modal-title"
+              aria-describedby="delete-modal-description"
+            >
+              <div className="delete-modal-icon">
+                <Icon name="trash" size={25} />
+              </div>
+
+              <h2 id="delete-modal-title">Delete document?</h2>
+
+              <p id="delete-modal-description">
+                Are you sure you want to delete
+                <strong> {deletingDocument.filename}</strong>?
+                This will also remove its stored document chunks.
+              </p>
+
+              <div className="delete-modal-actions">
+                <button
+                  type="button"
+                  className="delete-cancel-button"
+                  disabled={deleteLoading}
+                  onClick={() => setDeletingDocument(null)}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="button"
+                  className="delete-confirm-button"
+                  disabled={deleteLoading}
+                  onClick={confirmDeleteDocument}
+                >
+                  {deleteLoading ? 'Deleting...' : 'Delete document'}
+                </button>
+              </div>
+            </section>
+          </div>
+        )}
       </main>
     </div>
   )

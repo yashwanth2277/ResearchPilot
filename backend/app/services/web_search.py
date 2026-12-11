@@ -1,10 +1,13 @@
 
+import logging
 from typing import Any
 
 import httpx
 
 from app.config import settings
 
+
+logger = logging.getLogger(__name__)
 
 TAVILY_SEARCH_URL = "https://api.tavily.com/search"
 MAX_ALLOWED_RESULTS = 20
@@ -34,7 +37,6 @@ def search_web(
     Raises:
         WebSearchError: If web research is disabled or the request fails.
     """
-
     if not settings.web_research_enabled:
         raise WebSearchError("Web research is disabled.")
 
@@ -54,7 +56,7 @@ def search_web(
         else configured_limit
     )
 
-    if not isinstance(result_limit, int):
+    if not isinstance(result_limit, int) or isinstance(result_limit, bool):
         raise WebSearchError(
             "Web search result limit must be an integer."
         )
@@ -86,6 +88,7 @@ def search_web(
             )
             response.raise_for_status()
             data = response.json()
+
         else:
             with httpx.Client(timeout=15.0) as http_client:
                 response = http_client.post(
@@ -97,11 +100,15 @@ def search_web(
                 data = response.json()
 
     except httpx.HTTPError as exc:
+        logger.exception("Tavily web search request failed")
+
         raise WebSearchError(
-            f"Tavily request failed: {exc}"
+            "Tavily request failed. Check backend logs."
         ) from exc
 
     except ValueError as exc:
+        logger.exception("Tavily returned invalid JSON")
+
         raise WebSearchError(
             "Tavily returned an invalid JSON response."
         ) from exc

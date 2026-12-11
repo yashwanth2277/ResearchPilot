@@ -13,6 +13,11 @@ from app.services.claim_verifier import verify_claims
 
 logger = logging.getLogger(__name__)
 
+
+class LLMConfigurationError(RuntimeError):
+    """Raised when the LLM service is not correctly configured."""
+
+
 MAX_RATE_LIMIT_RETRIES = 2
 DEFAULT_RETRY_DELAY = 5
 MAX_RETRY_DELAY = 120
@@ -27,7 +32,9 @@ TRUNCATION_MARKER = "\n[Evidence truncated]"
 @lru_cache(maxsize=1)
 def get_groq_client() -> Groq:
     if not settings.groq_api_key:
-        raise ValueError("GROQ_API_KEY is not configured.")
+        raise LLMConfigurationError(
+            "Groq API key is not configured."
+        )
 
     return Groq(
         api_key=settings.groq_api_key,
@@ -133,9 +140,8 @@ def prepare_evidence(
     """
     Prepare bounded evidence for answer generation.
 
-    Retrieved chunks are assumed to be ordered by relevance.
-    Source numbering is assigned after duplicate and empty chunks
-    are skipped, so citation numbers remain consistent.
+    Supports document and web chunks while safely handling
+    optional metadata returned by different retrieval paths.
     """
     sources = []
     evidence_parts = []
@@ -157,7 +163,6 @@ def prepare_evidence(
         if not source_text:
             continue
 
-        # Skip exact duplicate chunks after normalizing whitespace.
         normalized_text = " ".join(source_text.split())
 
         if normalized_text in seen_text:
@@ -165,9 +170,7 @@ def prepare_evidence(
 
         seen_text.add(normalized_text)
 
-        remaining_chars = (
-            MAX_TOTAL_EVIDENCE_CHARS - total_chars
-        )
+        remaining_chars = MAX_TOTAL_EVIDENCE_CHARS - total_chars
 
         if remaining_chars <= 0:
             break
@@ -177,10 +180,7 @@ def prepare_evidence(
             remaining_chars,
         )
 
-        source_text = truncate_text(
-            source_text,
-            source_limit,
-        )
+        source_text = truncate_text(source_text, source_limit)
 
         source_type = chunk.get("source_type", "document")
 
@@ -201,18 +201,21 @@ def prepare_evidence(
         else:
             source = {
                 "source_type": "document",
-                "chunk_id": chunk["chunk_id"],
-                "document_id": chunk["document_id"],
-                "filename": chunk["filename"],
+                "chunk_id": chunk.get("chunk_id"),
+                "document_id": chunk.get("document_id"),
+                "filename": chunk.get("filename") or "Unknown document",
                 "text": source_text,
                 "page_number": chunk.get("page_number"),
                 "source_location": chunk.get("source_location"),
-                "similarity": chunk["similarity"],
+                "similarity": chunk.get(
+                    "similarity",
+                    chunk.get("score"),
+                ),
             }
 
             source_label = (
                 f"Document: {source['filename']}\n"
-                f"Page: {source['page_number']}"
+                f"Page: {source['page_number'] or 'Not available'}"
             )
 
         source_number = len(sources) + 1

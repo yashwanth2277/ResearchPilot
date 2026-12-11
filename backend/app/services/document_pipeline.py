@@ -1,9 +1,11 @@
 
-from app.services.chunker import chunk_sections
-from app.services.document_processor import extract_text
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models import Document, DocumentChunk
+from app.models import ChunkEmbedding, Document, DocumentChunk
+from app.services.chunker import chunk_sections
+from app.services.document_processor import extract_text
+
 
 def process_document_into_chunks(
     file_path: str,
@@ -38,11 +40,26 @@ def chunk_and_store_document(
         overlap=overlap,
     )
 
-    # Remove previous chunks if this document is reprocessed.
+    # Select existing chunk IDs belonging to this document.
+    existing_chunk_ids = select(DocumentChunk.id).where(
+        DocumentChunk.document_id == document_id
+    )
+
+    # Delete embeddings before deleting their associated chunks.
+    db.query(ChunkEmbedding).filter(
+        ChunkEmbedding.chunk_id.in_(existing_chunk_ids)
+    ).delete(synchronize_session=False)
+
+    # Delete existing chunks before inserting replacements.
     db.query(DocumentChunk).filter(
         DocumentChunk.document_id == document_id
-    ).delete()
+    ).delete(synchronize_session=False)
 
+    # Flush deletions and clear stale ORM identities.
+    db.flush()
+    db.expire_all()
+
+    # Store the newly generated chunks.
     for chunk in chunks:
         db.add(
             DocumentChunk(

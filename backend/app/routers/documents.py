@@ -1,4 +1,5 @@
 
+import logging
 from pathlib import Path
 from uuid import uuid4
 
@@ -12,8 +13,15 @@ from app.services.document_processor import (
     extract_text,
 )
 from app.services.document_pipeline import chunk_and_store_document
+from app.services.embedding_storage import embed_document_chunks
 
-router = APIRouter(prefix="/documents", tags=["Documents"])
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(
+    prefix="/documents",
+    tags=["Documents"],
+)
 
 UPLOAD_DIR = Path("data/documents")
 MAX_FILE_SIZE = 20 * 1024 * 1024  # 20 MB
@@ -40,6 +48,7 @@ async def upload_document(
 
     file_size = 0
     document = None
+    document_persisted = False
 
     try:
         with file_path.open("wb") as destination:
@@ -97,24 +106,39 @@ async def upload_document(
         db.commit()
         db.refresh(document)
 
+        document_persisted = True
+
         try:
+            # Step 1: Generate and store document chunks.
             chunk_and_store_document(document.id, db)
 
+            # Step 2: Generate and store embeddings for those chunks.
+            embed_document_chunks(document.id, db)
+
         except Exception as exc:
+            logger.exception(
+                "Document chunking or embedding failed for document %s",
+                document.id,
+            )
+
             db.rollback()
 
-            document = db.query(Document).filter(
-                Document.id == document.id
-            ).first()
+            document = (
+                db.query(Document)
+                .filter(Document.id == document.id)
+                .first()
+            )
 
             if document is not None:
                 document.status = "failed"
-                document.error_message = "Document chunking failed."
+                document.error_message = (
+                    "Document chunking or embedding generation failed."
+                )
                 db.commit()
 
             raise HTTPException(
                 status_code=500,
-                detail="Unable to chunk uploaded document",
+                detail="Unable to process uploaded document",
             ) from exc
 
         return {
@@ -127,20 +151,24 @@ async def upload_document(
         }
 
     except HTTPException:
-        if document is None:
+        if not document_persisted:
             file_path.unlink(missing_ok=True)
         raise
 
-    except Exception:
+    except Exception as exc:
+        logger.exception(
+            "Unexpected document upload processing failure"
+        )
+
         db.rollback()
 
-        if document is None:
+        if not document_persisted:
             file_path.unlink(missing_ok=True)
 
         raise HTTPException(
-            status_code=400,
+            status_code=500,
             detail="Unable to process the uploaded document",
-        )
+        ) from exc
 
     finally:
         await file.close()
@@ -172,9 +200,11 @@ def get_document(
     document_id: int,
     db: Session = Depends(get_db),
 ):
-    document = db.query(Document).filter(
-        Document.id == document_id
-    ).first()
+    document = (
+        db.query(Document)
+        .filter(Document.id == document_id)
+        .first()
+    )
 
     if document is None:
         raise HTTPException(
@@ -198,9 +228,11 @@ def delete_document(
     document_id: int,
     db: Session = Depends(get_db),
 ):
-    document = db.query(Document).filter(
-        Document.id == document_id
-    ).first()
+    document = (
+        db.query(Document)
+        .filter(Document.id == document_id)
+        .first()
+    )
 
     if document is None:
         raise HTTPException(
@@ -232,9 +264,20 @@ def delete_document(
 
     except Exception:
         db.rollback()
+        logger.exception(
+            "Failed to delete document %s from the database",
+            document_id,
+        )
         raise
 
-    file_path.unlink(missing_ok=True)
+    try:
+        file_path.unlink(missing_ok=True)
+    except OSError:
+        logger.exception(
+            "Document %s was deleted from the database, "
+            "but its physical file could not be removed",
+            document_id,
+        )
 
 
 @router.post("/{document_id}/chunk")
@@ -243,14 +286,35 @@ def chunk_document(
     db: Session = Depends(get_db),
 ):
     try:
+        # Regenerate chunks.
         chunk_count = chunk_and_store_document(document_id, db)
+
+        # Generate embeddings for the replacement chunks.
+        embedding_count = embed_document_chunks(document_id, db)
+
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc))
+        db.rollback()
+        raise HTTPException(
+            status_code=404,
+            detail=str(exc),
+        ) from exc
+
+    except Exception as exc:
+        db.rollback()
+        logger.exception(
+            "Failed to chunk and embed document %s",
+            document_id,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to chunk and embed document",
+        ) from exc
 
     return {
         "document_id": document_id,
         "chunk_count": chunk_count,
-        "status": "chunked",
+        "embedding_count": embedding_count,
+        "status": "processed",
     }
 
 
@@ -259,9 +323,11 @@ def get_document_chunks(
     document_id: int,
     db: Session = Depends(get_db),
 ):
-    document = db.query(Document).filter(
-        Document.id == document_id
-    ).first()
+    document = (
+        db.query(Document)
+        .filter(Document.id == document_id)
+        .first()
+    )
 
     if document is None:
         raise HTTPException(

@@ -3,8 +3,10 @@ import json
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
+from app.config import settings
 from app.database import get_db
 from app.models import ResearchRun
 from app.schemas import (
@@ -19,7 +21,10 @@ from app.schemas import (
     ResearchRunResponse,
 )
 from app.services.iterative_research import retrieve_iterative_evidence
-from app.services.llm_service import generate_grounded_answer
+from app.services.llm_service import (
+    LLMConfigurationError,
+    generate_grounded_answer,
+)
 from app.services.report_generator import generate_research_report
 from app.services.research_planner import plan_research
 from app.services.web_search import WebSearchError, search_web
@@ -28,7 +33,10 @@ from app.services.web_search import WebSearchError, search_web
 logger = logging.getLogger(__name__)
 
 MAX_WEB_SEARCH_QUERIES = 3
-MAX_WEB_RESULTS_PER_QUERY = 5
+MAX_WEB_RESULTS_PER_QUERY = min(
+    max(settings.web_search_max_results, 1),
+    20,
+)
 
 
 router = APIRouter(
@@ -240,6 +248,14 @@ def ask_question(
             detail=str(exc),
         ) from exc
 
+    except LLMConfigurationError as exc:
+        logger.exception("LLM service configuration error")
+
+        raise HTTPException(
+            status_code=503,
+            detail="The research service is not configured correctly.",
+        ) from exc
+
     except ValueError as exc:
         raise HTTPException(
             status_code=400,
@@ -264,7 +280,7 @@ def execute_research_run(
     request: ResearchRunExecuteRequest,
     db: Session = Depends(get_db),
 ):
-    """Execute a pending research run and persist its result."""
+    """Execute a pending research run with an atomic execution claim."""
     research_run = (
         db.query(ResearchRun)
         .filter(ResearchRun.id == research_id)
@@ -277,18 +293,34 @@ def execute_research_run(
             detail="Research run not found",
         )
 
-    if research_run.status != "pending":
+    # Atomically claim the research run.
+    # Only one request can change its status from pending to in_progress.
+    claim_result = db.execute(
+        update(ResearchRun)
+        .where(
+            ResearchRun.id == research_id,
+            ResearchRun.status == "pending",
+        )
+        .values(
+            status="in_progress",
+            error_message=None,
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+    if claim_result.rowcount != 1:
+        db.rollback()
+
         raise HTTPException(
             status_code=409,
             detail=(
-                "Research run can only be executed "
-                "when its status is pending"
+                "Research run has already been executed "
+                "or is currently executing"
             ),
         )
 
-    research_run.status = "in_progress"
-    research_run.error_message = None
     db.commit()
+    db.refresh(research_run)
 
     try:
         result = execute_research(
@@ -328,6 +360,23 @@ def execute_research_run(
         raise HTTPException(
             status_code=502,
             detail=str(exc),
+        ) from exc
+
+    except LLMConfigurationError as exc:
+        logger.exception(
+            "LLM configuration error for research run %s",
+            research_id,
+        )
+
+        mark_research_failed(
+            db=db,
+            research_id=research_id,
+            error_message="Research service configuration error.",
+        )
+
+        raise HTTPException(
+            status_code=503,
+            detail="The research service is not configured correctly.",
         ) from exc
 
     except ValueError as exc:

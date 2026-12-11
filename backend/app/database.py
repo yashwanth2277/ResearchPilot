@@ -1,7 +1,20 @@
-from sqlalchemy import create_engine
+
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.config import settings
+
+
+def enable_sqlite_foreign_keys(engine):
+    """Enable foreign-key enforcement on every SQLite connection."""
+    if engine.dialect.name != "sqlite":
+        return
+
+    @event.listens_for(engine, "connect")
+    def set_sqlite_foreign_keys(dbapi_connection, connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
 
 connect_args = {}
@@ -15,6 +28,9 @@ engine = create_engine(
     connect_args=connect_args,
 )
 
+enable_sqlite_foreign_keys(engine)
+
+
 SessionLocal = sessionmaker(
     autocommit=False,
     autoflush=False,
@@ -22,6 +38,7 @@ SessionLocal = sessionmaker(
 )
 
 Base = declarative_base()
+
 
 def init_db():
     from app import models
